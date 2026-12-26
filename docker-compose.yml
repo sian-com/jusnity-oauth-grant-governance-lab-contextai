@@ -1,4 +1,4 @@
-name: jusnity-oauth-grant-governance-lab
+name: jusnity-oauth-grant-governance-lab-main
 
 x-service: &service
   build: ./app
