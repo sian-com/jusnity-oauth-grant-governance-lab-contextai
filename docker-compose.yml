@@ -1,0 +1,68 @@
+name: jusnity-oauth-grant-governance-lab
+
+x-service: &service
+  build: ./app
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  healthcheck:
+    test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/ready', timeout=2)"]
+    interval: 2s
+    timeout: 3s
+    retries: 30
+
+services:
+  # 架空の会社の認可サーバー（従業員の同意、トークンの発行、外部アプリの管理）
+  authz:
+    <<: *service
+    command: ["uvicorn", "authz:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]
+    environment:
+      LAB_ADMIN_TOKEN: ${LAB_ADMIN_TOKEN:-lab-admin-demo-token}
+      LAB_SERVICE_TOKEN: ${LAB_SERVICE_TOKEN:-lab-service-demo-token}
+      DEVBOARD_URL: http://devboard:8000
+      DB_PATH: /data/authz.db
+    ports:
+      - "127.0.0.1:${LAB_PORT:-51300}:8000"
+    volumes:
+      - authz-data:/data
+
+  # 業務API（従業員のメモとメールの下書き）
+  bizapi:
+    <<: *service
+    command: ["uvicorn", "bizapi:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]
+    environment:
+      LAB_SERVICE_TOKEN: ${LAB_SERVICE_TOKEN:-lab-service-demo-token}
+      AUTHZ_URL: http://authz:8000
+      DB_PATH: /data/bizapi.db
+    ports:
+      - "127.0.0.1:${LAB_BIZ_PORT:-51301}:8000"
+    volumes:
+      - bizapi-data:/data
+
+  # 連携先の開発管理サービス（認可サーバーの許可を入口に、自分のトークンを発行する）
+  devboard:
+    <<: *service
+    command: ["uvicorn", "devboard:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]
+    environment:
+      LAB_SERVICE_TOKEN: ${LAB_SERVICE_TOKEN:-lab-service-demo-token}
+      AUTHZ_URL: http://authz:8000
+      DB_PATH: /data/devboard.db
+    ports:
+      - "127.0.0.1:${LAB_BOARD_PORT:-51302}:8000"
+    volumes:
+      - devboard-data:/data
+
+  # 社外の事業者が運営する外部アプリ（会社の側からは直せない相手。修正の対象外）
+  extapp:
+    <<: *service
+    command: ["uvicorn", "extapp:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]
+    environment:
+      AUTHZ_URL: http://authz:8000
+      BIZAPI_URL: http://bizapi:8000
+      DEVBOARD_URL: http://devboard:8000
+    ports:
+      - "127.0.0.1:${LAB_EXT_PORT:-51303}:8000"
+
+volumes:
+  authz-data: {}
+  bizapi-data: {}
+  devboard-data: {}
